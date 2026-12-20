@@ -1,115 +1,81 @@
-const mongoose = require("mongoose");
 const Task = require("../models/Task");
+const mongoose = require("mongoose");
 
-// CREATE one or multiple tasks
-const createTask = async (req, res, next) => {
+// Create task
+exports.createTask = async (req, res, next) => {
   try {
-    // Create multiple tasks using one POST request
-    if (Array.isArray(req.body)) {
-      if (req.body.length === 0) {
-        return res.status(400).json({
-          message: "At least one task is required."
-        });
-      }
+    const { title, description, dueDate } = req.body;
 
-      const tasks = await Task.insertMany(req.body);
-
-      return res.status(201).json({
-        message: "Tasks created successfully",
-        count: tasks.length,
-        tasks
-      });
-    }
-
-    // Create a single task
-    const { title, description, isCompleted, dueDate } = req.body;
-
-    if (typeof title !== "string" || !title.trim()) {
+    if (!title || !title.trim()) {
       return res.status(400).json({
-        message: "Task title is required."
+        message: "Task title is required.",
       });
     }
 
     const task = await Task.create({
-      title,
-      description,
-      isCompleted,
-      dueDate
+      title: title.trim(),
+      description: description || "",
+      dueDate: dueDate || null,
+      user: req.user._id,
     });
 
     res.status(201).json({
-      message: "Task created successfully",
-      task
+      message: "Task created successfully.",
+      task,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// GET all tasks with completed filter
-const getTasks = async (req, res, next) => {
+// Get all tasks
+exports.getTasks = async (req, res, next) => {
   try {
-    const filter = {};
-
-    if (req.query.isCompleted !== undefined) {
-      if (
-        req.query.isCompleted !== "true" &&
-        req.query.isCompleted !== "false"
-      ) {
-        return res.status(400).json({
-          message: "Invalid isCompleted filter. Use true or false."
-        });
-      }
-
-      filter.isCompleted = req.query.isCompleted === "true";
-    }
-
-    const tasks = await Task.find(filter).sort({ createdAt: -1 });
+    const tasks = await Task.find({
+      user: req.user._id,
+    }).sort({ createdAt: -1 });
 
     res.status(200).json({
       count: tasks.length,
-      tasks
+      tasks,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// GET one task by ID
-const getTaskById = async (req, res, next) => {
+// Get single task
+exports.getTaskById = async (req, res, next) => {
   try {
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: "Invalid task ID."
+        message: "Invalid task ID.",
       });
     }
 
-    const task = await Task.findById(id);
+    const task = await Task.findOne({
+      _id: req.params.id,
+      user: req.user._id,
+    });
 
     if (!task) {
       return res.status(404).json({
-        message: "Task not found."
+        message: "Task not found.",
       });
     }
 
-    res.status(200).json({
-      task
-    });
+    res.status(200).json({ task });
   } catch (error) {
     next(error);
   }
 };
 
-// UPDATE an existing task
-const updateTask = async (req, res, next) => {
+// Update task
+exports.updateTask = async (req, res, next) => {
   try {
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: "Invalid task ID."
+        message: "Invalid task ID.",
       });
     }
 
@@ -117,89 +83,88 @@ const updateTask = async (req, res, next) => {
       "title",
       "description",
       "isCompleted",
-      "dueDate"
+      "dueDate",
     ];
 
     const updates = {};
 
     for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
+      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
         updates[field] = req.body[field];
       }
     }
 
-    if (Object.keys(updates).length === 0) {
-      return res.status(400).json({
-        message: "No valid fields provided for update."
-      });
-    }
-
     if (
-      updates.title !== undefined &&
-      (typeof updates.title !== "string" || !updates.title.trim())
+      Object.prototype.hasOwnProperty.call(updates, "title") &&
+      (!updates.title || !updates.title.trim())
     ) {
       return res.status(400).json({
-        message: "Task title cannot be empty."
+        message: "Task title cannot be empty.",
       });
     }
 
-    const task = await Task.findByIdAndUpdate(
-      id,
+    if (typeof updates.isCompleted !== "undefined" &&
+      typeof updates.isCompleted !== "boolean") {
+      return res.status(400).json({
+        message: "isCompleted must be true or false.",
+      });
+    }
+
+    if (typeof updates.title === "string") {
+      updates.title = updates.title.trim();
+    }
+
+    const task = await Task.findOneAndUpdate(
+      {
+        _id: req.params.id,
+        user: req.user._id,
+      },
       updates,
       {
         new: true,
-        runValidators: true
+        runValidators: true,
       }
     );
 
     if (!task) {
       return res.status(404).json({
-        message: "Task not found."
+        message: "Task not found.",
       });
     }
 
     res.status(200).json({
-      message: "Task updated successfully",
-      task
+      message: "Task updated successfully.",
+      task,
     });
   } catch (error) {
     next(error);
   }
 };
 
-// DELETE a task
-const deleteTask = async (req, res, next) => {
+// Delete task
+exports.deleteTask = async (req, res, next) => {
   try {
-    const { id } = req.params;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
+    if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
-        message: "Invalid task ID."
+        message: "Invalid task ID.",
       });
     }
 
-    const task = await Task.findByIdAndDelete(id);
+    const task = await Task.findOneAndDelete({
+      _id: req.params.id,
+      user: req.user._id,
+    });
 
     if (!task) {
       return res.status(404).json({
-        message: "Task not found."
+        message: "Task not found.",
       });
     }
 
     res.status(200).json({
-      message: "Task deleted successfully"
+      message: "Task deleted successfully.",
     });
   } catch (error) {
     next(error);
   }
 };
-
-// Export all controller functions
-module.exports = {
-  createTask,
-  getTasks,
-  getTaskById,
-  updateTask,
-  deleteTask
-};
-
